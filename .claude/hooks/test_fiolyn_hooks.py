@@ -114,6 +114,69 @@ try:
   case('decimal Amount in a migration', 'post-tool',
        post('Write', {'file_path': str(D / 'Fiolyn' / 'Data' / 'Migrations' / 'M.cs'), 'content': 'decimal Amount'}), 'pass')
 
+  # --- Codex: the same two checks on apply_patch, whose patch is tool_input.command
+  def patch(*body):
+    return {'command': '\n'.join(['*** Begin Patch', *body, '*** End Patch']) + '\n'}
+
+  case('patch updates openapi.json', 'pre-tool',
+       pre('apply_patch', patch('*** Update File: docs/reference/openapi.json', '@@', '-  "a": 1', '+  "a": 2')), 'deny')
+  case('patch updates openapi.json, absolute path', 'pre-tool',
+       pre('apply_patch', patch(f'*** Update File: {OPENAPI}', '@@', '-a', '+b')), 'deny')
+  case('patch deletes openapi.json', 'pre-tool',
+       pre('apply_patch', patch('*** Delete File: docs/reference/openapi.json')), 'deny')
+  case('patch touching only allowed files', 'pre-tool',
+       pre('apply_patch', patch('*** Update File: docs/reference/auth.md', '@@', '-a', '+see openapi.json',
+                                '*** Add File: Fiolyn/X.cs', '+class X {}')), 'pass')
+  case('multi-file patch, one file guarded', 'pre-tool',
+       pre('apply_patch', patch('*** Add File: docs/guides/x.md', '+x',
+                                '*** Update File: docs/reference/openapi.json', '@@', '-a', '+b',
+                                '*** Delete File: docs/old.md')), 'deny')
+  case('patch moves a file onto openapi.json', 'pre-tool',
+       pre('apply_patch', patch('*** Update File: docs/reference/draft.json', '*** Move to: docs/reference/openapi.json',
+                                '@@', '-a', '+b')), 'deny')
+  case('patch moves openapi.json away', 'pre-tool',
+       pre('apply_patch', patch('*** Update File: docs/reference/openapi.json', '*** Move to: docs/reference/old.json')),
+       'deny')
+  case('patch as a bare string', 'pre-tool',
+       pre('apply_patch', patch('*** Delete File: docs/reference/openapi.json')['command']), 'deny')
+  case('patch as an apply_patch argv', 'pre-tool',
+       pre('apply_patch', {'command': ['apply_patch', patch('*** Delete File: docs/reference/openapi.json')['command']]}),
+       'deny')
+  case('empty patch', 'pre-tool', pre('apply_patch', {'command': ''}), 'pass')
+  case('patch with no file header', 'pre-tool',
+       pre('apply_patch', {'command': '*** Begin Patch\n+docs/reference/openapi.json\n*** End Patch'}), 'pass')
+  case('patch with no tool_input', 'pre-tool', None, 'pass', raw=json.dumps(
+       {'hook_event_name': 'PreToolUse', 'tool_name': 'apply_patch', 'cwd': str(D), 'note': 'openapi.json'}))
+  case('patch with an unreadable tool_input', 'pre-tool', pre('apply_patch', {'command': 42, 'x': 'openapi.json'}),
+       'pass')
+
+  case('patch adds a file with decimal Amount', 'post-tool',
+       post('apply_patch', patch('*** Add File: Fiolyn/Data/Entities/Tmp.cs', '+public class T', '+{',
+                                 '+  public decimal Amount { get; set; }', '+}')), 'exit2')
+  case('patch adds decimal? UnitPrice to a record', 'post-tool',
+       post('apply_patch', patch('*** Update File: Fiolyn/Dtos/R.cs', '@@ namespace X;',
+                                 '-public record R( long Id );', '+public record R( decimal? UnitPrice, long Id );')),
+       'exit2')
+  case('patch moves a file out of Migrations and adds decimal total', 'post-tool',
+       post('apply_patch', patch('*** Update File: Fiolyn/Data/Migrations/Tmp.cs', '*** Move to: Fiolyn/Services/Tmp.cs',
+                                 '@@', '+decimal total = 0;')), 'exit2')
+  case('patch moves a file into Migrations', 'post-tool',
+       post('apply_patch', patch('*** Update File: Fiolyn/Services/Tmp.cs', '*** Move to: Fiolyn/Data/Migrations/Tmp.cs',
+                                 '@@', '+decimal total = 0;')), 'pass')
+  case('patch, decimal only on context and removed lines', 'post-tool',
+       post('apply_patch', patch('*** Update File: Fiolyn/X.cs', '@@', ' decimal Amount;', '-decimal Total;',
+                                 '+long Total;')), 'pass')
+  case('patch, decimal and the name on lines apart', 'post-tool',
+       post('apply_patch', patch('*** Update File: Fiolyn/X.cs', '@@', '+// rounded to 2 decimal', ' x', '+Amount = 1;')),
+       'pass')
+  case('patch adds decimal Percentage', 'post-tool',
+       post('apply_patch', patch('*** Add File: Fiolyn/X.cs', '+public decimal Percentage { get; init; }')), 'pass')
+  case('patch adds decimal Amount to Markdown only', 'post-tool',
+       post('apply_patch', patch('*** Add File: docs/x.md', '+decimal Amount', '*** Add File: Fiolyn/Y.cs', '+long Id;')),
+       'pass')
+  case('malformed patch after the edit', 'post-tool',
+       post('apply_patch', {'command': '+decimal Amount in X.cs\n*** Update File:'}), 'pass')
+
   # --- Stop: docs-lint when the docs changed
   case('stop, clean tree', 'stop', stop(), 'pass')
   code_file = D / 'Fiolyn' / 'Program.cs'

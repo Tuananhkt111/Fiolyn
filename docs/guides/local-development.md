@@ -75,8 +75,10 @@ Three layers check the rules that used to be instructions only:
 | Git | `scripts/hooks/pre-commit`, enabled by `scripts/setup.sh` | merged-ADR immutability, docs-lint, `-warnaserror` build ([0014](../decisions/0014-versioned-git-hooks.md)) |
 | Claude Code | `.claude/hooks/fiolyn_hooks.py`, registered in `.claude/settings.json` | `openapi.json` edits, `decimal` money, push account, docs-lint at turn end ([0015](../decisions/0015-claude-code-guards.md)) |
 
-Codex runs the same script through `.codex/hooks.json`, but there only the docs-lint at turn end acts; the
-rest is by hand, as `AGENTS.md` lists ([0027](../decisions/0027-codex-reads-the-claude-setup.md)).
+Codex runs the same script through `.codex/hooks.json`
+([0027](../decisions/0027-codex-reads-the-claude-setup.md)). There it reads `apply_patch` as well as the Claude
+Code edit tools, so every check acts except the push-account `ask`, which is by hand, as `AGENTS.md` lists
+([0028](../decisions/0028-the-guards-read-codex-apply-patch.md)).
 
 After changing the Claude Code guards, run their tests:
 

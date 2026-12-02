@@ -36,6 +36,7 @@ mark the old one superseded. The pre-commit hook enforces this: in a merged ADR,
 | [0025](0025-api-level-tests-on-the-real-pipeline.md) | API-level tests run the real pipeline on an in-memory database | 2026-11-10 |
 | [0026](0026-frs-stories-linked-to-code-and-tests.md) | FRS v1.0 stories are linked to code and tests, and docs-lint keeps the links true | 2026-11-10 |
 | [0027](0027-codex-reads-the-claude-setup.md) | Codex reads the Claude Code setup; nothing is copied for it | 2026-12-02 |
+| [0028](0028-the-guards-read-codex-apply-patch.md) | The guards read Codex's `apply_patch` | 2026-12-02 |
 
 ## Writing a new one
 
