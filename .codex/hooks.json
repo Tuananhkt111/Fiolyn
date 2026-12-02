@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import pathlib,runpy,sys; c=pathlib.Path.cwd(); h=[f for f in (d/'.claude/hooks/fiolyn_hooks.py' for d in (c,*c.parents)) if f.is_file()]; h or sys.exit(0); sys.argv[0]=str(h[0]); runpy.run_path(sys.argv[0],run_name='__main__')\" pre-tool",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import pathlib,runpy,sys; c=pathlib.Path.cwd(); h=[f for f in (d/'.claude/hooks/fiolyn_hooks.py' for d in (c,*c.parents)) if f.is_file()]; h or sys.exit(0); sys.argv[0]=str(h[0]); runpy.run_path(sys.argv[0],run_name='__main__')\" post-tool",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import pathlib,runpy,sys; c=pathlib.Path.cwd(); h=[f for f in (d/'.claude/hooks/fiolyn_hooks.py' for d in (c,*c.parents)) if f.is_file()]; h or sys.exit(0); sys.argv[0]=str(h[0]); runpy.run_path(sys.argv[0],run_name='__main__')\" stop",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

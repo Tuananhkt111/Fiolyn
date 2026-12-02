@@ -127,7 +127,10 @@ Verifies what this contract promises structurally: every file on the [map](#map)
 decisions index, every cross-layer pointer present, every relative link and `#anchor` resolving,
 no frozen counts, and the FRS links: every class on a story's `**Code:**` line still declared, and
 each story's `**Tests:**` line matching the tests tagged for it
-([0026](decisions/0026-frs-stories-linked-to-code-and-tests.md)). Run it before committing a
+([0026](decisions/0026-frs-stories-linked-to-code-and-tests.md)). It also checks that every repo
+path named in the AI tools' instructions and hook configs (`AGENTS.md`, `.claude/CLAUDE.md`,
+`.codex/hooks.json`, `.claude/settings.json`) exists with that exact case
+([0027](decisions/0027-codex-reads-the-claude-setup.md)). Run it before committing a
 documentation change.
 
 It does not judge content — whether a reference doc actually describes current behaviour is a

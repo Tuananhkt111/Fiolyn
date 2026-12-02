@@ -10,6 +10,7 @@
 #   6. no count is frozen into prose
 #   7. every class an FRS story lists under **Code:** is still declared under Fiolyn/, and each
 #      story's **Tests:** list matches the tests tagged [Trait( "Story", "US-nn" )], both ways
+#   8. every repo path the AI tools' instructions and hook configs name exists, with that exact case
 #
 # Content quality is not checkable here — that is what review is for. This only
 # catches the structural drift that always happens silently.
@@ -120,7 +121,7 @@ section "Frozen counts"
 # docs/README.md states the no-frozen-counts rule by quoting violations of it,
 # so the line that defines the rule is exempt.
 hits="$( grep -rnE '\b[0-9]+ (tests?|endpoints?|controllers?|migrations?|entit(y|ies)|ADRs?|files?|records?|rules?|leaves)\b' \
-           docs/ README.md .claude/CLAUDE.md 2>/dev/null | grep -v 'Never write' )"
+           docs/ README.md .claude/CLAUDE.md AGENTS.md 2>/dev/null | grep -v 'Never write' )"
 if [ -n "$hits" ] ; then
   printf '%s\n' "$hits" | while IFS= read -r h ; do report FAIL "$h" ; done
 else
@@ -193,6 +194,36 @@ for story in $( printf '%s\n' "$links" | awk 'NF { print $2 }' | sort -u ) ; do
     || report FAIL "$story has a Code: list but no test tagged [Trait( \"Story\", \"$story\" )]"
 done
 report OK "$( printf '%s\n' "$listed" | grep -c . ) story test links checked"
+
+# ---------------------------------------------------------- 8. AI tool paths
+
+section "AI tool paths — AGENTS.md, .claude/CLAUDE.md, .codex/hooks.json, .claude/settings.json"
+# A path one of these files names must be in git with that exact case (the index, not the disk:
+# Windows would accept `.Codex/` for `.codex/`), or be git-ignored on purpose, like the local Codex
+# skill link. A path is a run of name characters with a `/` that starts at a dot folder or at a
+# top-level entry of the repo; one holding `*`, `<` or `{` is a pattern, not a path. Fenced blocks
+# are read too: they hold the commands. Backslashes count as `/`.
+tracked="$( git ls-files | awk -F/ '{ p = $1 ; print p ; for ( i = 2 ; i <= NF ; i++ ) { p = p "/" $i ; print p } }' \
+  | sort -u )"
+top=" $( printf '%s\n' "$tracked" | grep -v / | tr '\n' ' ' ) "
+path_re='\.?[A-Za-z0-9_][A-Za-z0-9_.*<>{}-]*(/[A-Za-z0-9_.*<>{}-]+)+/?'
+n=0
+for src in AGENTS.md .claude/CLAUDE.md .codex/hooks.json .claude/settings.json ; do
+  [ -f "$src" ] || continue
+  while IFS= read -r p ; do
+    case "$p" in *'*'*|*'<'*|*'>'*|*'{'*|*'}'*) continue ;; esac
+    p="${p%.}" ; p="${p%/}"
+    case "${p%%/*}" in
+      .*) ;;
+      *) case "$top" in *" ${p%%/*} "*) ;; *) continue ;; esac ;;
+    esac
+    n=$(( n + 1 ))
+    printf '%s\n' "$tracked" | grep -qxF -- "$p" && continue
+    git check-ignore -q -- "$p" && continue
+    report FAIL "$src names \`$p\`, which is neither in git nor git-ignored"
+  done < <( tr '\134' '/' < "$src" | tr -s '/' | grep -oE "$path_re" | sort -u )
+done
+report OK "$n tool paths checked"
 
 # ------------------------------------------------------------------- verdict
 

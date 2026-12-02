@@ -2,12 +2,14 @@
 
 Registered in .claude/settings.json as
   python .claude/hooks/fiolyn_hooks.py <pre-tool|post-tool|stop>
-with the hook's JSON on stdin.
+with the hook's JSON on stdin. .codex/hooks.json runs this same file for Codex, where only part of it acts
+(AGENTS.md, ADR 0027).
 
   pre-tool   Edit / Write: deny a hand edit of docs/reference/openapi.json (it is generated).
              Bash / PowerShell: ask before `git push` when gh isn't logged in as the repo owner.
   post-tool  Edit / Write on *.cs: report `decimal` on a money or quantity name (ADR 0001).
-  stop       When docs/, .claude/CLAUDE.md or README.md has uncommitted changes, docs-lint must pass.
+  stop       When a file docs-lint reads (docs/, README.md, the AI tools' instructions and hook configs) has
+             uncommitted changes, docs-lint must pass.
 
 Blocking follows the hook protocol: PreToolUse prints a permissionDecision (deny / ask); PostToolUse and Stop
 report through exit code 2 and stderr. A crash in this script never blocks work: it exits 0 (fail open).
@@ -37,7 +39,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 OPENAPI = 'docs/reference/openapi.json'
 OWNER = 'tuananhkt111'
-DOCS_PATHS = ['docs', '.claude/CLAUDE.md', 'README.md']  # what docs-lint reads
+DOCS_PATHS = ['docs', 'README.md', '.claude/CLAUDE.md', '.claude/settings.json', 'AGENTS.md',
+              '.codex']  # what docs-lint reads
 
 # `decimal` (or `decimal?`) followed by a name that says money or quantity: field, property, parameter or local.
 MONEY_DECIMAL = re.compile(
