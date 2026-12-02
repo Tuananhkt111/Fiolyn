@@ -2,12 +2,12 @@
 
 Registered in .claude/settings.json as
   python .claude/hooks/fiolyn_hooks.py <pre-tool|post-tool|stop>
-with the hook's JSON on stdin. .codex/hooks.json runs this same file for Codex, where only part of it acts
-(AGENTS.md, ADR 0027).
+with the hook's JSON on stdin. .codex/hooks.json runs this same file for Codex, which edits files through
+apply_patch; only the push check's `ask` doesn't act there (AGENTS.md, ADR 0028).
 
-  pre-tool   Edit / Write: deny a hand edit of docs/reference/openapi.json (it is generated).
+  pre-tool   Edit / Write / apply_patch: deny a hand edit of docs/reference/openapi.json (it is generated).
              Bash / PowerShell: ask before `git push` when gh isn't logged in as the repo owner.
-  post-tool  Edit / Write on *.cs: report `decimal` on a money or quantity name (ADR 0001).
+  post-tool  Edit / Write / apply_patch on *.cs: report `decimal` on a money or quantity name (ADR 0001).
   stop       When a file docs-lint reads (docs/, README.md, the AI tools' instructions and hook configs) has
              uncommitted changes, docs-lint must pass.
 
@@ -46,6 +46,9 @@ DOCS_PATHS = ['docs', 'README.md', '.claude/CLAUDE.md', '.claude/settings.json',
 MONEY_DECIMAL = re.compile(
   r'\bdecimal\s*\??\s+(?P<name>\w*(?:amount|balance|price|total|quantity|qty)\w*)\b', re.I)
 GIT_PUSH = re.compile(r'\bgit(?:\s+-[Cc]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+push\b')
+# Codex's apply_patch: a file header, and the line that renames the file above it.
+PATCH_FILE = re.compile(r'^\*\*\* (Add|Update|Delete) File: (.+?)\s*$')
+PATCH_MOVE = re.compile(r'^\*\*\* Move to: (.+?)\s*$')
 
 
 # ---------------------------------------------------------------- helpers
@@ -111,13 +114,67 @@ def unquoted(cmd):
   return re.sub(r'"[^"]*"|\'[^\']*\'', '""', text)
 
 
+def patch_text(inp):
+  """The patch an apply_patch call carries. Codex puts it in tool_input.command, a string (its hooks docs:
+  "Bash and apply_patch use tool_input.command"). A bare string, `input` or `patch`, and the older
+  ["apply_patch", "<patch>"] argv are read too, so a change of shape degrades to no check, not a crash."""
+  if isinstance(inp, str):
+    return inp
+  if not isinstance(inp, dict):
+    return ''
+  for key in ('command', 'input', 'patch'):
+    value = inp.get(key)
+    if isinstance(value, str):
+      return value
+    if isinstance(value, list):
+      return next((v for v in value if isinstance(v, str) and '*** ' in v), '')
+  return ''
+
+
+def patch_files(text):
+  """One {op, path, to, added} per file a patch names: op is add / update / delete, `to` the `*** Move to:`
+  destination (or None), and `added` the runs of consecutive `+` lines, each run one string. A line before
+  the first file header, or a malformed one, is ignored."""
+  files, run = [], None
+  for line in text.splitlines():
+    header = PATCH_FILE.match(line)
+    if header:
+      files.append({'op': header.group(1).lower(), 'path': header.group(2), 'to': None, 'added': []})
+      run = None
+      continue
+    move = PATCH_MOVE.match(line)
+    if move and files:
+      files[-1]['to'] = move.group(1)
+      continue
+    if files and line.startswith('+'):
+      if run is None:
+        run = []
+        files[-1]['added'].append(run)
+      run.append(line[1:])
+    else:
+      run = None  # a context or `-` line ends the run: `decimal` and a name on lines apart don't match
+  for f in files:
+    f['added'] = ['\n'.join(r) for r in f['added']]
+  return files
+
+
 # ---------------------------------------------------------------- PreToolUse
 
-def pre_edit(inp, cwd):
-  if rel(inp.get('file_path') or inp.get('notebook_path'), cwd) == OPENAPI:
+def deny_openapi(paths, cwd):
+  if any(rel(p, cwd) == OPENAPI for p in paths):
     return decide('deny', f'{OPENAPI} is generated: never hand-edit it. Regenerate it from the running app '
                           '(command in docs/README.md, "Regenerating openapi.json").')
   return 0
+
+
+def pre_edit(inp, cwd):
+  return deny_openapi([inp.get('file_path') or inp.get('notebook_path')], cwd)
+
+
+def pre_patch(inp, cwd):
+  # Paths only, no content: a patch that adds, updates, deletes or moves openapi.json, from or to it, is a
+  # hand edit of it. One guarded file denies the whole patch, which Codex applies all or nothing.
+  return deny_openapi([p for f in patch_files(patch_text(inp)) for p in (f['path'], f['to'])], cwd)
 
 
 def pre_shell(inp):
@@ -135,21 +192,39 @@ def pre_shell(inp):
 
 # ---------------------------------------------------------------- PostToolUse
 
-def post_edit(inp, cwd):
-  path = inp.get('file_path') or ''
+def money_decimals(path, texts, cwd):
+  """`<file>: `decimal Amount`, ...` for the money or quantity decimals in the text an edit adds, or None."""
   if not path.endswith('.cs'):
-    return 0
+    return None
   r = rel(path, cwd)
   if r is not None and '/Migrations/' in f'/{r}':
-    return 0  # generated
+    return None  # generated
+  hits = sorted({m.group(0) for t in texts if isinstance(t, str) for m in MONEY_DECIMAL.finditer(t)})
+  return f'{r or path}: {", ".join(f"`{h}`" for h in hits)}' if hits else None
+
+
+def report_decimals(found):
+  found = [f for f in found if f]
+  if not found:
+    return 0
+  return feedback(f'{"; ".join(found)}. Money and quantities are `long`, not `decimal` '
+                  '(docs/decisions/0001-money-as-long-not-decimal.md). Change it to `long`, unless the owner has '
+                  'confirmed a genuine sub-unit requirement.')
+
+
+def post_edit(inp, cwd):
   texts = [inp.get('new_string'), inp.get('content')]
   texts += [e.get('new_string') for e in inp.get('edits') or [] if isinstance(e, dict)]
-  hits = sorted({m.group(0) for t in texts if isinstance(t, str) for m in MONEY_DECIMAL.finditer(t)})
-  if not hits:
-    return 0
-  return feedback(f'{r or path}: {", ".join(f"`{h}`" for h in hits)}. Money and quantities are `long`, not '
-                  '`decimal` (docs/decisions/0001-money-as-long-not-decimal.md). Change it to `long`, unless '
-                  'the owner has confirmed a genuine sub-unit requirement.')
+  return report_decimals([money_decimals(inp.get('file_path') or '', texts, cwd)])
+
+
+def post_patch(inp, cwd):
+  # The added lines are all this check needs. Like Edit's new_string, they are the text the edit brings in,
+  # so a `decimal` already in the file isn't reported again (ADR 0015); and a `+` line is a whole line, so
+  # the type and the name it declares are never split. A moved file is checked under its new path.
+  found = [money_decimals(f['to'] or f['path'], f['added'], cwd)
+           for f in patch_files(patch_text(inp)) if f['op'] != 'delete']
+  return report_decimals(found)
 
 
 # ---------------------------------------------------------------- Stop
@@ -185,11 +260,15 @@ def main():
   if event_name == 'pre-tool':
     if tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
       return pre_edit(inp, cwd)
+    if tool == 'apply_patch':
+      return pre_patch(inp, cwd)
     if tool in ('Bash', 'PowerShell'):
       return pre_shell(inp)
   elif event_name == 'post-tool':
     if tool in ('Edit', 'Write', 'MultiEdit'):
       return post_edit(inp, cwd)
+    if tool == 'apply_patch':
+      return post_patch(inp, cwd)
   elif event_name == 'stop':
     return stop(event)
   return 0

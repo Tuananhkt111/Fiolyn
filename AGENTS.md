@@ -12,10 +12,10 @@ replaced a hand-made copy of `CLAUDE.md` whose paths had gone stale
   agent whose instructions are that file's body. A `model:` named in `CLAUDE.md`, a skill or an agent is a Claude
   model; use your default.
 - **Hooks.** `.codex/hooks.json` runs the same script as Claude Code, `.claude/hooks/fiolyn_hooks.py`. Codex loads it
-  only in a trusted project, after you review it in `/hooks`. Under Codex only part of it acts:
+  only in a trusted project, after you review it in `/hooks`. Under Codex:
   - the docs-lint at turn end works as in Claude Code;
-  - the `openapi.json` deny and the `decimal` report never fire, because Codex edits through `apply_patch`, which
-    the script doesn't read. Never hand-edit `docs/reference/openapi.json`, and keep money and quantities `long`;
+  - the `openapi.json` deny and the `decimal` report work too: the script reads `apply_patch`, the tool Codex
+    edits files with ([0028](docs/decisions/0028-the-guards-read-codex-apply-patch.md));
   - the push-account check asks, which Codex doesn't support: it reports a hook error and lets the push through.
     Before a push, `gh api user --jq .login` must be `Tuananhkt111`.
 - The git pre-commit hook and CI `verify` run the same whatever tool made the change.

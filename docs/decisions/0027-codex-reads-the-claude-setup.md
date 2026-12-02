@@ -1,6 +1,6 @@
 # 0027 — Codex reads the Claude Code setup; nothing is copied for it
 
-**Date:** 2026-12-02 · **Status:** Accepted
+**Date:** 2026-12-02 · **Status:** Accepted · Superseded in part by [0028](0028-the-guards-read-codex-apply-patch.md)
 
 ## Context
 
