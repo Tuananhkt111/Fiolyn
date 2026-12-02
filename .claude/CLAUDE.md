@@ -131,4 +131,4 @@ Working material from phases 1–3 is transient wherever it is written and never
 
   Nothing else needs touching. Adding a leaf service or a DTO changes no doc; a test changes one only when it covers a story.
 
-  Then run `bash scripts/docs-lint.sh` — map completeness, ADR index, cross-layer pointers, every link and `#anchor`, frozen counts, FRS story code and test links. It must pass before committing.
+  Then run `bash scripts/docs-lint.sh` — map completeness, ADR index, cross-layer pointers, every link and `#anchor`, frozen counts, FRS story code and test links, the paths `AGENTS.md` and the hook configs name. It must pass before committing.

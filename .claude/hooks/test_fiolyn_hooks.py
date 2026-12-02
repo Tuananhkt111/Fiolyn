@@ -126,6 +126,11 @@ try:
   subprocess.run(['git', '-C', str(D), 'checkout', '-q', '--', 'docs/guides/deployment.md'], check=True)
   guide.write_text(guide.read_text(encoding='utf-8') + '\nA clean line.\n', encoding='utf-8')
   case('stop, docs changed and lint passes', 'stop', stop(), 'pass')
+  subprocess.run(['git', '-C', str(D), 'checkout', '-q', '--', 'docs/guides/deployment.md'], check=True)
+  hooks_json = D / '.codex' / 'hooks.json'
+  hooks_json.write_text(hooks_json.read_text(encoding='utf-8').replace('fiolyn_hooks.py', 'gone.py'), encoding='utf-8')
+  case('stop, .codex/hooks.json names a missing file', 'stop', stop(), 'exit2')
+  subprocess.run(['git', '-C', str(D), 'checkout', '-q', '--', '.codex/hooks.json'], check=True)
 
   # --- fail open
   case('malformed input fails open', 'pre-tool', None, 'pass', raw='{not json push')
