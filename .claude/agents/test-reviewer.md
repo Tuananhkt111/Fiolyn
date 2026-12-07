@@ -2,6 +2,7 @@
 name: test-reviewer
 description: Reviews new or changed Fiolyn tests for a logic change, on three checks only - tautological asserts, mocks that hand back the expected value, and acceptance criteria no test covers. Give it the test file(s), the production file(s) and the requirement. Read-only; returns a verdict per check and the findings.
 model: sonnet
+effort: high
 tools: Read, Grep, Glob
 ---
 

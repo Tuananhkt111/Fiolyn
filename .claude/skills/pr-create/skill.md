@@ -1,7 +1,7 @@
 ---
 name: pr-create
 description: Create a pull request with a structured description following the project PR template. Use when asked to create a PR, open a pull request, or push and create a PR.
-allowed-tools: Bash, Read, Glob, Grep
+allowed-tools: Bash, Read, Glob, Grep, Agent
 model: sonnet
 effort: low
 ---
@@ -21,12 +21,20 @@ Create a pull request using `gh pr create` with a structured description followi
 
 2. **Generate PR title and body**.
 
-3. **Push branch if needed**:
+3. **Claims check** — before anything is pushed or opened, spawn the `claims-reviewer` agent
+   (`subagent_type: claims-reviewer`; it pins its own model and effort). Its prompt holds the repo path, the
+   range `master...HEAD` and the body draft from step 2, nothing else. Fix every sentence it returns under
+   "Claims not borne out" in the body; a wrong commit message is reported to the owner (never rewritten
+   without their say-so). Keep its "Unverifiable" sentences only when they are true, and list them under
+   **Additional Information** as the author's word. Skip the check only for a PR whose diff is docs-only
+   typo fixes, and say so in the reply.
+
+4. **Push branch if needed**:
    ```bash
    git push -u origin HEAD
    ```
 
-4. **Create the PR**:
+5. **Create the PR**:
    ```bash
    gh pr create --base master --title "<title>" --assignee Tuananhkt111 --body "$(cat <<'EOF'
    <body>

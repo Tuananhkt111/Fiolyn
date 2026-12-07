@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# pre-push — runs the tests of the guards before anything leaves this clone. Enabled by scripts/setup.sh
+# (core.hooksPath = scripts/hooks). CI's `verify` job runs the same files (ADR 0030).
+#
+#   .claude/hooks/test_fiolyn_hooks.py   the Claude Code / Codex guards
+#   scripts/test_*.py                    the git-hook scripts (secret-scan.sh, ...)
+#
+# They read the working tree, which is what the push sends when nothing is left uncommitted.
+# The .NET suite is not run here: CI runs it on every push. Never bypass this with --no-verify.
+
+set -uo pipefail
+cd "$( git rev-parse --show-toplevel )" || exit 1
+
+# A hook runs with git's own variables set; the tests' scratch repos must not see them.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+export PYTHONIOENCODING=utf-8
+
+PY="${PYTHON:-}"
+if [ -z "$PY" ] ; then
+  for candidate in python python3 ; do
+    if "$candidate" -c 'import sys; sys.exit( sys.version_info < ( 3, 12 ) )' 2> /dev/null ; then
+      PY="$candidate" ; break
+    fi
+  done
+fi
+if [ -z "$PY" ] ; then
+  printf 'pre-push: no Python 3.12+ on PATH (set PYTHON). Push blocked: the guard tests could not run.\n' >&2
+  exit 1
+fi
+
+failed=0
+for t in .claude/hooks/test_fiolyn_hooks.py scripts/test_*.py ; do
+  [ -f "$t" ] || continue
+  if out="$( "$PY" -I -X utf8 "$t" 2>&1 )" ; then
+    printf 'pre-push: ok  %s (%s)\n' "$t" "$( tail -n 1 <<< "$out" )"
+  else
+    printf 'pre-push: %s failed:\n' "$t" >&2
+    grep -v '^OK ' <<< "$out" >&2
+    failed=1
+  fi
+done
+
+if [ "$failed" -ne 0 ] ; then
+  printf 'pre-push: push refused. Fix the failures above; never bypass with --no-verify.\n' >&2
+  exit 1
+fi
+exit 0

@@ -37,6 +37,9 @@ mark the old one superseded. The pre-commit hook enforces this: in a merged ADR,
 | [0026](0026-frs-stories-linked-to-code-and-tests.md) | FRS v1.0 stories are linked to code and tests, and docs-lint keeps the links true | 2026-11-10 |
 | [0027](0027-codex-reads-the-claude-setup.md) | Codex reads the Claude Code setup; nothing is copied for it | 2026-12-02 |
 | [0028](0028-the-guards-read-codex-apply-patch.md) | The guards read Codex's `apply_patch` | 2026-12-02 |
+| [0029](0029-helper-agents-are-typed.md) | Helper agents are typed, with their model and effort pinned | 2026-12-07 |
+| [0030](0030-guards-cover-the-shell-and-their-tests-gate-a-push.md) | The guards cover the shell, and their tests gate a push | 2026-12-07 |
+| [0031](0031-the-pre-commit-scans-staged-files-for-secrets.md) | The pre-commit scans staged files for secrets | 2026-12-07 |
 
 ## Writing a new one
 

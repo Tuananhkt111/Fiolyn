@@ -6,9 +6,11 @@
 #   2. scripts/docs-lint.sh passes.
 #   3. When C# is staged (.cs / .csproj), the solution builds with warnings as errors.
 #      NuGet audit advisories (NU1901-NU1904) stay warnings: they appear without any code change.
+#   4. No key, token or password is staged (scripts/secret-scan.sh reads the staged blobs; ADR 0031).
 #
 # Checks 2 and 3 read the working tree, not only what is staged.
-# Tests are not run here; CI's `verify` job runs them (docs/decisions/0014-*).
+# Tests are not run here; CI's `verify` job runs them (docs/decisions/0014-*), and the pre-push hook runs
+# the hook and script tests (ADR 0030).
 
 set -uo pipefail
 cd "$( git rev-parse --show-toplevel )" || exit 1
@@ -42,13 +44,19 @@ fi
 
 # ----------------------------------------------------------------- 3. build
 
-if git diff --cached --name-only --diff-filter=ACMR | grep -qE '\.(cs|csproj)$' ; then
+# A here-string, not a pipe: `grep -q` exits at its first match, and under pipefail the writer's SIGPIPE
+# would turn that match into "no C# staged".
+if grep -qE '\.(cs|csproj)$' <<< "$( git diff --cached --name-only --diff-filter=ACMR )" ; then
   if ! out="$( dotnet build Fiolyn.sln -nologo -v q -warnaserror \
                  -warnnotaserror:NU1901,NU1902,NU1903,NU1904 2>&1 )" ; then
     printf '%s\n' "$out" | grep -E ' (error|warning) ' | sed 's/ \[[^]]*\]$//' | sort -u >&2
     fail "dotnet build -warnaserror failed."
   fi
 fi
+
+# ----------------------------------------------------------- 4. secret scan
+
+bash scripts/secret-scan.sh || fail "a staged file holds a key, token or password (bash scripts/secret-scan.sh)."
 
 if [ "$failed" -ne 0 ] ; then
   printf 'pre-commit: commit refused. Fix the above; never bypass with --no-verify.\n' >&2
