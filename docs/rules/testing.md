@@ -90,7 +90,17 @@ Map each changed production file to its `*Tests.cs` and filter (see `CLAUDE.md`,
 
 ## Tests for a logic change
 
-A logic change is a new or changed branch, calculation, validation, state change or error mapping. Its tests are written by a fresh agent that follows `.claude/skills/test-gen/skill.md` and gets the requirement and the file paths, not the conversation. Take expected values from the requirement, never from the production formula. Then the `test-reviewer` agent checks them for tautologies, mocks that return the asserted value, and uncovered acceptance criteria. Fix every high, tautology or mock finding; list the rest in the PR — [0017](../decisions/0017-tests-written-and-reviewed-apart-from-the-code.md).
+A logic change is a new or changed branch, calculation, validation, state change or error mapping. Its tests are written by the `test-writer` agent, which follows `.claude/skills/test-gen/skill.md` and gets the requirement and the file paths, not the conversation. Take expected values from the requirement, never from the production formula. Then the `test-reviewer` agent checks them for tautologies, mocks that return the asserted value, and uncovered acceptance criteria. Fix every high, tautology or mock finding; list the rest in the PR — [0017](../decisions/0017-tests-written-and-reviewed-apart-from-the-code.md). Both agent types pin their model and effort — [0029](../decisions/0029-helper-agents-are-typed.md).
+
+## A bug fix's test fails first
+
+A test added for a bug fix must fail on the code without the fix, for the reason it tests, and pass with it. Show it once before the commit: put the fix's lines back as they were, run the new test (red, with the failure the bug report describes), restore the fix (green): a mutation check by hand. A test that passes either way pins nothing and doesn't count as the fix's test. The same holds for a new guard or check (a hook rule, a docs-lint check): show it firing on the input it exists for.
+
+## A failing test or check that looks unrelated
+
+A test, or a CI check, that fails in code the change didn't touch is rerun once, and the rerun is noted (in the reply or the PR) before the change is blamed or anything outside it is fixed. Red twice is a real failure: investigate it. Red then green is a flaky gate: fix the gate in its own change, as `scripts/docs-lint.sh` was for a pipe that failed on timing alone.
+
+A red `verify` on `master` is never left as it is. Rerun it the same day (`gh run rerun <id> --failed`); if the rerun passes, the flake still gets a fix, because a gate that fails at random is ignored and then misses a real failure.
 
 ## Tag tests with the FRS story they cover
 

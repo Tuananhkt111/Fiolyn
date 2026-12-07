@@ -15,7 +15,12 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent.parent
 TMP = Path(tempfile.mkdtemp(prefix='fiolyn-hooks-'))
 D = TMP / 'repo'
-subprocess.run(['git', 'clone', '-q', '--no-hardlinks', str(SRC), str(D)], check=True)
+# Run from a git hook (pre-push), git's own variables would point every command below at the real repo.
+for var in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX'):
+  os.environ.pop(var, None)
+# safe.directory: a checkout owned by another account (a second Windows profile, a CI container) is "dubious" to
+# git, and the clone would fail before any case runs. The clone itself is ours.
+subprocess.run(['git', '-c', 'safe.directory=*', 'clone', '-q', '--no-hardlinks', str(SRC), str(D)], check=True)
 (D / '.claude' / 'hooks').mkdir(parents=True, exist_ok=True)
 HOOK = D / '.claude' / 'hooks' / 'fiolyn_hooks.py'
 shutil.copy2(SRC / '.claude' / 'hooks' / 'fiolyn_hooks.py', HOOK)  # the working copy, committed or not
@@ -71,6 +76,77 @@ try:
        pre('Write', {'file_path': str(TMP / 'docs' / 'reference' / 'openapi.json'), 'content': '{}'}), 'pass')
   case('regenerating with curl is allowed', 'pre-tool',
        pre('Bash', {'command': 'curl -s http://localhost:5027/swagger/v1/swagger.json > docs/reference/openapi.json'}), 'pass')
+
+  # --- openapi.json: a shell write is a hand edit too (ADR 0030)
+  shell_writes = [
+    ('Bash', 'redirect', 'echo {} > docs/reference/openapi.json'),
+    ('Bash', 'append', 'echo x >> docs/reference/openapi.json'),
+    ('Bash', 'redirect, absolute path', f'echo {{}} > "{OPENAPI}"'),
+    ('Bash', 'redirect after cd', 'cd docs/reference && echo {} >openapi.json'),
+    ('Bash', 'heredoc onto it', "cat <<'EOF' > docs/reference/openapi.json\n{}\nEOF"),
+    ('Bash', 'tee', 'echo {} | tee docs/reference/openapi.json'),
+    ('Bash', 'sed -i', "sed -i 's/a/b/' docs/reference/openapi.json"),
+    ('Bash', 'cp onto it', 'cp /tmp/x.json docs/reference/openapi.json'),
+    ('Bash', 'cp into its folder', 'cp build/openapi.json docs/reference/'),
+    ('Bash', 'mv it away', 'mv docs/reference/openapi.json docs/reference/old.json'),
+    ('Bash', 'rm', 'rm -f docs/reference/openapi.json'),
+    ('Bash', 'curl from elsewhere', 'curl -s https://example.com/x.json > docs/reference/openapi.json'),
+    ('Bash', 'curl -o from elsewhere', 'curl -s -o docs/reference/openapi.json https://example.com/x.json'),
+    ('PowerShell', 'Set-Content, backslashes', "Set-Content docs\\reference\\openapi.json '{}'"),
+    ('PowerShell', 'Set-Content -Path', 'Set-Content -Path "docs/reference/openapi.json" -Value \'{}\''),
+    ('PowerShell', 'Out-File -FilePath', "'{}' | Out-File -FilePath docs/reference/openapi.json -Encoding utf8"),
+    ('PowerShell', 'Add-Content', "Add-Content docs/reference/openapi.json 'x'"),
+    ('PowerShell', 'redirect', "'{}' > docs\\reference\\openapi.json"),
+    ('PowerShell', 'here-string piped to Set-Content', "@'\n{}\n'@ | Set-Content docs/reference/openapi.json"),
+    ('PowerShell', 'Copy-Item -Destination', 'Copy-Item draft.json -Destination docs/reference/openapi.json -Force'),
+    ('PowerShell', 'Move-Item onto it', 'Move-Item draft.json docs/reference/openapi.json'),
+    ('PowerShell', 'Remove-Item', 'Remove-Item -Path docs/reference/openapi.json'),
+  ]
+  for tool, name, command in shell_writes:
+    case(f'shell write: {tool} {name}', 'pre-tool', pre(tool, {'command': command}), 'deny')
+  shell_reads = [
+    ('Bash', 'cat into a pipe', 'cat docs/reference/openapi.json | python -m json.tool'),
+    ('Bash', 'copy it away', 'cp docs/reference/openapi.json /tmp/before.json'),
+    ('Bash', 'git diff into a file', 'git diff -- docs/reference/openapi.json > /tmp/openapi.diff'),
+    ('Bash', 'redirect onto another openapi.json', 'echo {} > build/openapi.json'),
+    ('Bash', 'regenerating with curl -o', 'curl -s http://localhost:5027/swagger/v1/swagger.json -o docs/reference/openapi.json'),
+    ('Bash', 'regenerating through jq', 'curl -s http://localhost:5027/swagger/v1/swagger.json | jq . > docs/reference/openapi.json'),
+    ('Bash', 'write in a heredoc body is data', "cat > notes.md <<'EOF'\necho {} > docs/reference/openapi.json\nEOF"),
+    ('Bash', 'commit message naming it', 'git commit -m "docs: rm docs/reference/openapi.json > x"'),
+    ('PowerShell', 'Get-Content', 'Get-Content docs/reference/openapi.json | ConvertFrom-Json'),
+    ('PowerShell', 'Set-Content of another file from it',
+     'Set-Content -Path out.json -Value (Get-Content docs/reference/openapi.json)'),
+    ('PowerShell', 'regenerating with Invoke-RestMethod',
+     'Invoke-RestMethod http://localhost:5027/swagger/v1/swagger.json | ConvertTo-Json -Depth 100 '
+     '| Set-Content docs/reference/openapi.json'),
+  ]
+  for tool, name, command in shell_reads:
+    case(f'shell read: {tool} {name}', 'pre-tool', pre(tool, {'command': command}), 'pass', owner)
+
+  # --- the git hooks are never bypassed
+  bypasses = [
+    ('Bash', 'commit --no-verify', 'git commit --no-verify -m "x"'),
+    ('Bash', 'commit -n', 'git commit -n -m "x"'),
+    ('Bash', 'commit -anm', 'git commit -anm "x"'),
+    ('Bash', 'commit --no-verify abbreviated', 'git commit --no-veri -m x'),
+    ('Bash', 'commit after add', 'git add -A && git commit -qn -m x'),
+    ('Bash', '-c core.hooksPath', 'git -c core.hooksPath=/dev/null commit -m x'),
+    ('PowerShell', 'push --no-verify', 'git push --no-verify origin HEAD'),
+    ('PowerShell', 'git -C <dir> commit --no-verify', 'git -C "D:\\x" commit --no-verify -m x'),
+  ]
+  for tool, name, command in bypasses:
+    case(f'hook bypass: {tool} {name}', 'pre-tool', pre(tool, {'command': command}), 'deny', owner)
+  not_bypasses = [
+    ('Bash', 'plain commit', 'git commit -m "x"'),
+    ('Bash', '"-n" and "--no-verify" inside the message', 'git commit -m "docs: never use -n or --no-verify"'),
+    ('Bash', 'message in a heredoc', "git commit -F - <<'EOF'\nnever git commit -n\nEOF"),
+    ('Bash', 'commit -uno (untracked-files=no)', 'git commit -uno -m x'),
+    ('Bash', 'commit -m with n in the value', 'git commit -mnote'),
+    ('Bash', 'push -n is a dry run', 'git push -n'),
+    ('Bash', 'git log -n', 'git log -n 3 --format=%s'),
+  ]
+  for tool, name, command in not_bypasses:
+    case(f'not a bypass: {tool} {name}', 'pre-tool', pre(tool, {'command': command}), 'pass', owner)
 
   # --- git push from the right account
   case('push as another account', 'pre-tool', pre('Bash', {'command': 'git push -u origin ci/verify-gate'}), 'ask', other)

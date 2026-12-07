@@ -19,10 +19,10 @@ knows what it does, and tends to test that rather than what it should do. So:
 
 - **Typed by the owner** (`/test-gen <file> <requirement>`): run as below.
 - **Needed by Claude during a change:** Claude can't invoke this skill (`disable-model-invocation`, so the
-  sonnet/high pin applies when the owner types it), and doesn't write the tests in the same conversation. Spawn a fresh agent
-  (Agent tool, `model: sonnet`) whose prompt holds only the production file path(s), the requirement or
-  acceptance criteria, and "follow `.claude/skills/test-gen/skill.md`". It reads the signatures itself.
-  Don't paste the implementation, the diff or the reasoning behind it.
+  sonnet/high pin applies when the owner types it), and doesn't write the tests in the same conversation. Spawn the
+  `test-writer` agent (`subagent_type: test-writer`, which pins sonnet/high itself, ADR 0029) whose prompt holds
+  only the production file path(s) and the requirement or acceptance criteria. It follows this file and reads
+  the signatures itself. Don't paste the implementation, the diff or the reasoning behind it.
 - **In that subagent:** you can't spawn agents. Skip Step 6; return the file path, the cases and the
   run result, and the caller runs it.
 
@@ -231,7 +231,9 @@ After writing the test file:
 
 1. Call `mcp__ide__getDiagnostics` — fix any errors before reporting done
 2. Run `dotnet test Fiolyn.Tests/Fiolyn.Tests.csproj --verbosity normal` from repo root
-3. Report:
+3. For a bug fix, each new test fails on the code without the fix, for the reason it tests (fail-first,
+   `docs/rules/testing.md`): say how that was shown, or that the caller still has to show it
+4. Report:
    - Test file path
    - Number of test cases generated
    - Test run result (pass/fail count)

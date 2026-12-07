@@ -10,8 +10,11 @@
 Docker is optional, only for testing the container image locally.
 
 Once per clone, run `bash scripts/setup.sh`. It points git at `scripts/hooks/`, whose pre-commit
-hook refuses an edit to a merged ADR, runs docs-lint, and builds with `-warnaserror` when C# is
-staged ([0014](../decisions/0014-versioned-git-hooks.md)).
+hook refuses an edit to a merged ADR and a staged secret, runs docs-lint, and builds with
+`-warnaserror` when C# is staged ([0014](../decisions/0014-versioned-git-hooks.md),
+[0031](../decisions/0031-the-pre-commit-scans-staged-files-for-secrets.md)); its pre-push hook runs
+the guard tests and needs Python 3.12+
+([0030](../decisions/0030-guards-cover-the-shell-and-their-tests-gate-a-push.md)).
 
 ## Run
 
@@ -71,19 +74,22 @@ Three layers check the rules that used to be instructions only:
 
 | Layer | Where | Runs |
 |---|---|---|
-| CI | `.github/workflows/deploy.yml`, job `verify` | tests and docs-lint, before any deploy ([0013](../decisions/0013-deploy-gated-on-tests-and-docs-lint.md)) |
-| Git | `scripts/hooks/pre-commit`, enabled by `scripts/setup.sh` | merged-ADR immutability, docs-lint, `-warnaserror` build ([0014](../decisions/0014-versioned-git-hooks.md)) |
-| Claude Code | `.claude/hooks/fiolyn_hooks.py`, registered in `.claude/settings.json` | `openapi.json` edits, `decimal` money, push account, docs-lint at turn end ([0015](../decisions/0015-claude-code-guards.md)) |
+| CI | `.github/workflows/deploy.yml`, job `verify` | tests, docs-lint and the guard tests, before any deploy ([0013](../decisions/0013-deploy-gated-on-tests-and-docs-lint.md), [0030](../decisions/0030-guards-cover-the-shell-and-their-tests-gate-a-push.md)) |
+| Git | `scripts/hooks/pre-commit`, enabled by `scripts/setup.sh` | merged-ADR immutability, docs-lint, `-warnaserror` build, staged secrets ([0014](../decisions/0014-versioned-git-hooks.md), [0031](../decisions/0031-the-pre-commit-scans-staged-files-for-secrets.md)) |
+| Git | `scripts/hooks/pre-push` | the guard tests: `.claude/hooks/test_fiolyn_hooks.py` and `scripts/test_*.py` ([0030](../decisions/0030-guards-cover-the-shell-and-their-tests-gate-a-push.md)) |
+| Claude Code | `.claude/hooks/fiolyn_hooks.py`, registered in `.claude/settings.json` | `openapi.json` edits (shell writes too), hook bypasses (`--no-verify`), `decimal` money, push account, docs-lint at turn end ([0015](../decisions/0015-claude-code-guards.md), [0030](../decisions/0030-guards-cover-the-shell-and-their-tests-gate-a-push.md)) |
 
 Codex runs the same script through `.codex/hooks.json`
 ([0027](../decisions/0027-codex-reads-the-claude-setup.md)). There it reads `apply_patch` as well as the Claude
 Code edit tools, so every check acts except the push-account `ask`, which is by hand, as `AGENTS.md` lists
 ([0028](../decisions/0028-the-guards-read-codex-apply-patch.md)).
 
-After changing the Claude Code guards, run their tests:
+The pre-push hook and CI run the guard tests on every push. After changing a guard, run them
+yourself first:
 
 ```bash
 python -I -X utf8 .claude/hooks/test_fiolyn_hooks.py
+python -I -X utf8 scripts/test_secret_scan.py
 ```
 
 ## Testing the Telegram webhook

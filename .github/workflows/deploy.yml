@@ -37,6 +37,23 @@ jobs:
       - name: Docs lint
         run: bash scripts/docs-lint.sh
 
+      # The tests of the guards, as the pre-push hook runs them (ADR 0030): the Claude Code / Codex hooks
+      # and the git-hook scripts.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Guard tests
+        run: |
+          failed=0
+          for t in .claude/hooks/test_fiolyn_hooks.py scripts/test_*.py ; do
+            echo "::group::$t"
+            python -I -X utf8 "$t" || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
+
   build-and-deploy:
     needs: verify
     if: github.event_name == 'push'

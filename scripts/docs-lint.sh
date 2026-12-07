@@ -20,6 +20,10 @@
 set -uo pipefail
 cd "$( dirname "$0" )/.." || exit 1
 
+# Never pipe into `grep -q` here: it exits at its first match, the writer then dies of SIGPIPE, and
+# pipefail turns a match into a failure (a false FAIL that came and went with pipe timing). Feed
+# grep a here-string instead: `grep -q … <<< "$text"`.
+
 ERR="$( mktemp )"
 trap 'rm -f "$ERR"' EXIT
 
@@ -70,11 +74,11 @@ report OK "$n ADRs checked against the index"
 
 section "Cross-layer pointers"
 for f in docs/reference/*.md ; do
-  head -12 "$f" | grep -q '\*\*Canonical rules:\*\*' \
+  grep -q '\*\*Canonical rules:\*\*' <<< "$( head -12 "$f" )" \
     || report FAIL "no 'Canonical rules:' pointer in the first 12 lines: $f"
 done
 for f in docs/rules/*.md ; do
-  head -12 "$f" | grep -q '^> ' \
+  grep -q '^> ' <<< "$( head -12 "$f" )" \
     || report FAIL "no pointer block in the first 12 lines: $f"
 done
 report OK "pointer blocks checked"
@@ -106,10 +110,8 @@ while IFS= read -r src ; do
     [ -n "$anchor" ] || continue
     case "$path" in *.md) ;; *) continue ;; esac
 
-    # Captured first: piping a live `sed` into `grep -q` closes the pipe early
-    # and floods stderr with SIGPIPE noise.
     slugs="$( heading_slugs "$path" )"
-    printf '%s\n' "$slugs" | grep -qxF -- "$anchor" \
+    grep -qxF -- "$anchor" <<< "$slugs" \
       || report FAIL "$src -> $link (no heading with that anchor)"
   done < <( uncoded "$src" | grep -oE '\]\([^)]*\)' )
 done < <( git ls-files '*.md' )
@@ -190,7 +192,7 @@ comm -13 <( printf '%s\n' "$listed" ) <( printf '%s\n' "$tagged" ) | while read 
   [ -n "$test" ] && report FAIL "\`$test\` is tagged $story but missing from that story's **Tests:** line"
 done
 for story in $( printf '%s\n' "$links" | awk 'NF { print $2 }' | sort -u ) ; do
-  printf '%s\n' "$tagged" | grep -q "^$story " \
+  grep -q "^$story " <<< "$tagged" \
     || report FAIL "$story has a Code: list but no test tagged [Trait( \"Story\", \"$story\" )]"
 done
 report OK "$( printf '%s\n' "$listed" | grep -c . ) story test links checked"
@@ -218,7 +220,7 @@ for src in AGENTS.md .claude/CLAUDE.md .codex/hooks.json .claude/settings.json ;
       *) case "$top" in *" ${p%%/*} "*) ;; *) continue ;; esac ;;
     esac
     n=$(( n + 1 ))
-    printf '%s\n' "$tracked" | grep -qxF -- "$p" && continue
+    grep -qxF -- "$p" <<< "$tracked" && continue
     git check-ignore -q -- "$p" && continue
     report FAIL "$src names \`$p\`, which is neither in git nor git-ignored"
   done < <( tr '\134' '/' < "$src" | tr -s '/' | grep -oE "$path_re" | sort -u )

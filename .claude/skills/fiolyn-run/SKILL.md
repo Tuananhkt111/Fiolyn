@@ -3,6 +3,8 @@ name: fiolyn-run
 description: Start the Fiolyn API locally in Development (port 5027), list pending EF migrations without applying them, regenerate docs/reference/openapi.json from the running app and summarise its diff. Use when asked to run or start the API, to see a change working against the real app, to check for pending migrations, or after a change that adds, removes or renames an endpoint or alters a request/response record (openapi.json must be regenerated, never hand-edited).
 argument-hint: "[--no-build] [--no-openapi] [--stop-after] [--restart] | --stop"
 allowed-tools: Read, Bash
+model: sonnet
+effort: low
 ---
 
 # /fiolyn-run

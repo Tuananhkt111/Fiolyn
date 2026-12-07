@@ -31,7 +31,7 @@ dotnet test Fiolyn.Tests/Fiolyn.Tests.csproj                  # from repo root
 
 Details: `docs/guides/local-development.md`. Build/publish is handled by `Fiolyn/Dockerfile`.
 
-**Guards** (`docs/guides/local-development.md#guards`): CI `verify` gates every deploy; the pre-commit hook refuses merged-ADR edits and runs docs-lint and a `-warnaserror` build; `.claude/hooks/fiolyn_hooks.py` denies hand edits to `openapi.json`, reports `decimal` money, asks before a push from the wrong gh account and runs docs-lint at turn end. A guard firing is the rule speaking: fix the cause, never bypass it.
+**Guards** (`docs/guides/local-development.md#guards`): CI `verify` gates every deploy; the pre-commit hook refuses merged-ADR edits and staged secrets and runs docs-lint and a `-warnaserror` build; the pre-push hook and `verify` run the guard tests; `.claude/hooks/fiolyn_hooks.py` denies hand edits to `openapi.json` (shell writes too) and `--no-verify`, reports `decimal` money, asks before a push from the wrong gh account and runs docs-lint at turn end. A guard firing is the rule speaking: fix the cause, never bypass it.
 
 ## Configuration
 
@@ -109,13 +109,15 @@ Working material from phases 1–3 is transient wherever it is written and never
 
 **3 · Steps.** Write the implementation sequence — as a plan document in plan mode, as a short list in the reply otherwise. Each step names the files it touches and the rule it follows. Mark every step that carries a **decision** — a trade-off, a rejected alternative, a constraint imposed from outside the code, or something deliberately *not* built. These become ADRs in phase 6; flag them here because the reasoning is only recoverable now, while the alternatives are still in mind.
 
-**4 · Build.** Implement against the rules loaded in phase 2. Add tests per `docs/rules/testing.md`. For a logic change, don't write the tests in this conversation: spawn a fresh agent (`model: sonnet`) that follows `.claude/skills/test-gen/skill.md`, given only the requirement and the file paths; then run the `test-reviewer` agent on its tests. Fix every high, tautology or mock finding; list the rest in the PR (ADR 0017).
+**4 · Build.** Implement against the rules loaded in phase 2. Add tests per `docs/rules/testing.md`. For a logic change, don't write the tests in this conversation: spawn the `test-writer` agent, given only the requirement and the file paths; then run the `test-reviewer` agent on its tests. Both pin their model and effort (ADR 0029). Fix every high, tautology or mock finding; list the rest in the PR (ADR 0017). **A bug fix's new test fails first:** shown red on the code without the fix, for the reason it tests, then green with it.
 
 **5 · Verify.** `mcp__ide__getDiagnostics` if available, else `dotnet build`. Then run **only the test classes covering the files you touched**:
   ```
   dotnet test Fiolyn.Tests/Fiolyn.Tests.csproj --filter "FullyQualifiedName~AuthServiceTests|FullyQualifiedName~AuthControllerTests"
   ```
   Fall back to the full suite when the change is cross-cutting (`IRepository<T>`, `AppDbContext`, `ServiceRegisters/*`, shared base classes) **or** as the pre-commit gate — all tests must pass before committing.
+
+  A test or CI check that fails outside what you touched is rerun once and the rerun noted before the change is blamed; red then green is a flaky gate, fixed in its own change. A red `verify` on `master` is never left un-rerun (`docs/rules/testing.md`).
 
   Before a PR, `python scripts/coverage-changed.py` lists the changed `Fiolyn/` lines no test runs: test each, or say in the PR why not (report only, ADR 0016).
 

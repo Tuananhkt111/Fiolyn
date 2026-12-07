@@ -6,7 +6,11 @@ with the hook's JSON on stdin. .codex/hooks.json runs this same file for Codex, 
 apply_patch; only the push check's `ask` doesn't act there (AGENTS.md, ADR 0028).
 
   pre-tool   Edit / Write / apply_patch: deny a hand edit of docs/reference/openapi.json (it is generated).
-             Bash / PowerShell: ask before `git push` when gh isn't logged in as the repo owner.
+             Bash / PowerShell: deny a shell write onto openapi.json (a redirection, Set-Content / Out-File /
+             Add-Content / tee, sed -i, a copy or move onto it, a move or delete of it), except the regeneration
+             that fetches the app's swagger.json (ADR 0030); deny a hook bypass (`git commit --no-verify` / `-n`,
+             `git push --no-verify`, `git -c core.hooksPath=…`); ask before `git push` when gh isn't logged in
+             as the repo owner.
   post-tool  Edit / Write / apply_patch on *.cs: report `decimal` on a money or quantity name (ADR 0001).
   stop       When a file docs-lint reads (docs/, README.md, the AI tools' instructions and hook configs) has
              uncommitted changes, docs-lint must pass.
@@ -24,7 +28,7 @@ if __name__ == '__main__':
   RAW = sys.stdin.buffer.read().decode('utf-8', 'replace')
   # Every tool call runs this. One that can't match a rule exits before the imports.
   event_arg = sys.argv[1] if len(sys.argv) > 1 else ''
-  if event_arg == 'pre-tool' and 'openapi.json' not in RAW and 'push' not in RAW:
+  if event_arg == 'pre-tool' and 'openapi.json' not in RAW and 'push' not in RAW and 'commit' not in RAW:
     sys.exit(0)
   if event_arg == 'post-tool' and ('decimal' not in RAW or '.cs' not in RAW):
     sys.exit(0)
@@ -46,6 +50,12 @@ DOCS_PATHS = ['docs', 'README.md', '.claude/CLAUDE.md', '.claude/settings.json',
 MONEY_DECIMAL = re.compile(
   r'\bdecimal\s*\??\s+(?P<name>\w*(?:amount|balance|price|total|quantity|qty)\w*)\b', re.I)
 GIT_PUSH = re.compile(r'\bgit(?:\s+-[Cc]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+push\b')
+# `git [global options] commit|push <rest of the command, up to the next separator>`.
+GIT_HOOKED = re.compile(r'\bgit((?:\s+-[Cc]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*)\s+(commit|push)\b([^\n;|&]*)')
+HOOKS_PATH = re.compile(r'-c\s+core\.hookspath\b', re.I)
+# A short-option cluster of `git commit`: letters up to the first one that takes a value (-m, -F, -C, -c, -t, -S,
+# -u: the rest of the word is that value), so -nm passes as -n, and -uno is -u with "no".
+COMMIT_VALUE_FLAGS = set('mFCctSu')
 # Codex's apply_patch: a file header, and the line that renames the file above it.
 PATCH_FILE = re.compile(r'^\*\*\* (Add|Update|Delete) File: (.+?)\s*$')
 PATCH_MOVE = re.compile(r'^\*\*\* Move to: (.+?)\s*$')
@@ -158,6 +168,164 @@ def patch_files(text):
   return files
 
 
+# A shell command as statements (split at ; && || & and newlines) of pipeline stages (split at |), each stage its
+# words (quotes removed, a quoted part glued to the word it touches) and its output redirection targets.
+SHELL_TOKEN = re.compile(r'''(?P<dq>"[^"]*")|(?P<sq>'[^']*')|(?P<dup>[0-9*]?>>?&[0-9-]+)|(?P<redir>&>>?|[0-9*]?>>?\|?)
+  |(?P<inp><+)|(?P<sep>\|\||&&|[;&\n])|(?P<pipe>\|)|(?P<word>[^\s"'<>;|&()]+)|[\s()]+''', re.X)
+# Heredoc bodies and here-strings are data. The rest of a heredoc's first line is kept: `cat <<EOF > x` writes x.
+HEREDOC_BODY = re.compile(r'(<<-?\s*[\'"]?(\w+)[\'"]?)([^\n]*)\n.*?\n\s*\2\b', re.S)
+HERE_STRING = re.compile(r'@([\'"])\r?\n.*?\r?\n\1@', re.S)
+WRAPPERS = {'sudo', 'env', 'command', 'exec', 'nohup', 'time', '&', '.'}
+CD_WORDS = {'cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-location'}
+PS_WRITE_WORDS = {'set-content', 'add-content', 'out-file', 'sc', 'ac', 'clear-content', 'tee-object', 'new-item', 'ni'}
+COPY_WORDS = {'cp', 'copy', 'copy-item', 'cpi'}
+MOVE_WORDS = {'mv', 'move', 'move-item', 'mi', 'rename-item', 'ren', 'rni'}
+DELETE_WORDS = {'rm', 'del', 'erase', 'remove-item', 'ri', 'unlink'}
+FETCH_WORDS = {'curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod'}
+SWAGGER_URL = re.compile(r'/swagger/\S*swagger\.json', re.I)
+PS_SWITCHES = {'-force', '-nonewline', '-append', '-passthru', '-whatif', '-confirm', '-noclobber', '-recurse',
+               '-verbose', '-asbytestream'}
+
+
+def shell_statements(command):
+  text = HERE_STRING.sub('@DATA', HEREDOC_BODY.sub(r'\g<1>\g<3>', command))
+  statements, stages = [], []
+  stage = {'words': [], 'redirs': []}
+  pending, glue_to, last_end = None, None, -1
+  for m in SHELL_TOKEN.finditer(text):
+    kind = m.lastgroup
+    if kind in ('dq', 'sq', 'word'):
+      value = m.group()[1:-1] if kind != 'word' else m.group()
+      if glue_to is not None and m.start() == last_end:
+        glue_to[-1] += value  # --output="x" is one word
+      else:
+        glue_to = stage['redirs'] if pending == 'redir' else [] if pending == 'inp' else stage['words']
+        glue_to.append(value)
+        pending = None
+      last_end = m.end()
+      continue
+    glue_to = None
+    if kind == 'redir':
+      pending = 'redir'
+    elif kind == 'inp':
+      pending = 'inp'
+    elif kind in ('pipe', 'sep'):
+      stages.append(stage)
+      stage = {'words': [], 'redirs': []}
+      if kind == 'sep':
+        statements.append(stages)
+        stages = []
+  stages.append(stage)
+  statements.append(stages)
+  return statements
+
+
+def command_name(words):
+  """The command a stage runs (lower case, no folder, no .exe) and its arguments, wrappers skipped."""
+  i = 0
+  while i < len(words):
+    name = re.split(r'[\\/]', words[i])[-1].lower()
+    name = name[:-4] if name.endswith('.exe') else name
+    if name in WRAPPERS or (i and '=' in words[i] and not words[i].startswith('-')):
+      i += 1
+      continue
+    return name, words[i + 1:]
+  return '', []
+
+
+def ps_args(args):
+  """PowerShell-style ({-param: value}, [positional]): a -Param takes the next word unless it is a switch."""
+  params, positional, i = {}, [], 0
+  while i < len(args):
+    word = args[i]
+    if word.startswith('-') and len(word) > 1:
+      name, _, value = word.partition(':')
+      if value:
+        params[name.lower()] = value
+      elif name.lower() not in PS_SWITCHES and i + 1 < len(args):
+        params[name.lower()] = args[i + 1]
+        i += 1
+    else:
+      positional.append(word)
+    i += 1
+  return params, positional
+
+
+def param(params, *names):
+  """The value of the first PowerShell parameter given by any unambiguous prefix (two letters or more) of names."""
+  return next((v for k, v in params.items() for n in names if len(k) > 2 and n.startswith(k)), None)
+
+
+def shell_writes_openapi(command, cwd):
+  """True when a Bash / PowerShell command writes, moves or deletes docs/reference/openapi.json: a redirection
+  onto it, Set-Content / Add-Content / Out-File / Tee-Object / New-Item / tee, sed -i or perl -i, a copy onto it
+  (into its folder too), a move of it or onto it, a delete of it, or curl -o / wget -O / -OutFile. A statement that
+  fetches the running app's swagger.json is the regeneration and passes. Paths resolve against the event's cwd and
+  the command's own cd / Set-Location. A read passes. Not seen: a path in a variable, a glob, python writing it."""
+  here = cwd or os.getcwd()
+
+  def norm(p):
+    p = p.replace('\\', '/')
+    if os.name == 'nt' and re.match(r'/[a-zA-Z]/', p):
+      p = f'{p[1]}:{p[2:]}'  # Git Bash's /d/x is D:/x
+    return p
+
+  def hits(p, base):
+    return bool(p) and not p.startswith(('~', '$')) and rel(norm(p), base) == OPENAPI
+
+  def into_dir(dest, sources, base):
+    d = Path(norm(dest)) if Path(norm(dest)).is_absolute() else Path(base) / norm(dest)
+    if dest.endswith(('/', '\\')) or d.is_dir():
+      return any(hits(f'{d.as_posix()}/{Path(norm(s)).name}', base) for s in sources)
+    return False
+
+  for stages in shell_statements(command):
+    parsed = [command_name(s['words']) + (s['redirs'],) for s in stages]
+    fetch = any(name in FETCH_WORDS and any(SWAGGER_URL.search(a) for a in args) for name, args, _ in parsed)
+    for name, args, redirs in parsed:
+      if name in CD_WORDS:
+        params, positional = ps_args(args)
+        target = param(params, '-path', '-literalpath') or (positional[0] if positional else None)
+        if target and not target.startswith(('~', '-', '$')):
+          here = str(Path(here) / norm(target))
+        continue
+      bare = [a for a in args if not a.startswith('-')]
+      writes = list(redirs)
+      if name in PS_WRITE_WORDS:
+        params, positional = ps_args(args)
+        writes.append(param(params, '-path', '-literalpath', '-filepath') or (positional[0] if positional else None))
+      elif name == 'tee':
+        writes += bare
+      elif name in ('sed', 'perl') and any(re.match(r'-[A-Za-z]*i|--in-place', a) for a in args):
+        writes += bare
+      elif name in COPY_WORDS | MOVE_WORDS:
+        params, _ = ps_args(args)
+        dest = param(params, '-destination', '--target-directory') or (args[args.index('-t') + 1]
+                                                                       if '-t' in args[:-1] else None)
+        sources = [a for a in bare if a != dest]
+        if dest is None and len(sources) > 1:
+          dest = sources.pop()
+        if dest and (hits(dest, here) or into_dir(dest, sources, here)):
+          return True
+        if name in MOVE_WORDS:
+          writes += sources  # moving it away removes it
+      elif name in DELETE_WORDS:
+        writes += bare
+      elif name in FETCH_WORDS:
+        for i, a in enumerate(args):
+          if a in ('-o', '--output') or (name == 'wget' and a == '-O') or (
+              name in ('iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod') and len(a) > 4
+              and '-outfile'.startswith(a.lower())):
+            writes.append(args[i + 1] if i + 1 < len(args) else None)
+          elif a.startswith(('--output=', '--output-document=')):
+            writes.append(a.split('=', 1)[1])
+          elif re.match(r'-o\S', a) and name == 'curl':
+            writes.append(a[2:])
+      if not fetch and any(hits(w, here) for w in writes if w):
+        return True
+  return False
+
+
 # ---------------------------------------------------------------- PreToolUse
 
 def deny_openapi(paths, cwd):
@@ -177,8 +345,40 @@ def pre_patch(inp, cwd):
   return deny_openapi([p for f in patch_files(patch_text(inp)) for p in (f['path'], f['to'])], cwd)
 
 
-def pre_shell(inp):
-  if not GIT_PUSH.search(unquoted(inp.get('command', ''))):
+def hook_bypass(cmd):
+  """What in a command skips the git hooks (scripts/hooks/), or None: `git commit --no-verify` or `-n` (alone or
+  in a cluster such as -an), `git push --no-verify`, or `git -c core.hooksPath=…` on a commit or push. Quoted
+  text and heredoc bodies are blanked first, so a commit message holding "-n" or "--no-verify" is data."""
+  for m in GIT_HOOKED.finditer(unquoted(cmd)):
+    if HOOKS_PATH.search(m.group(1)):
+      return f'git -c core.hooksPath=… {m.group(2)}'
+    for word in m.group(3).split():
+      if word == '--':
+        break
+      if word.split('=')[0].startswith('--no-veri'):
+        return f'git {m.group(2)} --no-verify'
+      if m.group(2) == 'commit' and re.fullmatch(r'-[A-Za-z]+', word):
+        for letter in word[1:]:
+          if letter == 'n':
+            return 'git commit -n (--no-verify)'
+          if letter in COMMIT_VALUE_FLAGS:
+            break
+  return None
+
+
+def pre_shell(inp, cwd):
+  command = inp.get('command', '')
+  if not isinstance(command, str):
+    return 0
+  bypass = hook_bypass(command)
+  if bypass:
+    return decide('deny', f'`{bypass}` skips the git hooks (scripts/hooks/). A hook that fires is the rule '
+                          'speaking: fix what it reports, never bypass it.')
+  if 'openapi.json' in command and shell_writes_openapi(command, cwd):
+    return decide('deny', f'This command writes {OPENAPI}, which is generated: never hand-edit it, not even '
+                          'through the shell. Regenerate it from the running app (/fiolyn-run --stop-after, or the '
+                          'curl in docs/README.md, "Regenerating openapi.json").')
+  if not GIT_PUSH.search(unquoted(command)):
     return 0
   login = gh_login()
   if login is None:
@@ -263,7 +463,7 @@ def main():
     if tool == 'apply_patch':
       return pre_patch(inp, cwd)
     if tool in ('Bash', 'PowerShell'):
-      return pre_shell(inp)
+      return pre_shell(inp, cwd)
   elif event_name == 'post-tool':
     if tool in ('Edit', 'Write', 'MultiEdit'):
       return post_edit(inp, cwd)
