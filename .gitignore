@@ -16,3 +16,6 @@ Fiolyn/appsettings.Development.json
 # Machine-local AI tool state: the Codex skill link to .claude/skills (AGENTS.md), Claude Code worktrees
 /.agents/
 /.claude/worktrees/
+
+# Codex worker runs: brief, events and report per run (scripts/codex-run.sh)
+/.codex-runs/

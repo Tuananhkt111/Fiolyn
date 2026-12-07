@@ -85,6 +85,7 @@ Numbered, dated, immutable. See [`decisions/README.md`](decisions/README.md) for
 | [`local-development.md`](guides/local-development.md) | Prerequisites, running, migrations, webhook testing |
 | [`configuration.md`](guides/configuration.md) | Every config key, local and Northflank |
 | [`deployment.md`](guides/deployment.md) | CI/CD pipeline, Northflank, the migration step |
+| [`claude-and-codex.md`](guides/claude-and-codex.md) | Who coordinates, briefs, `codex-run.sh`, cross-review, approvals |
 
 ### Not documentation
 

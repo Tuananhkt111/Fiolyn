@@ -22,6 +22,19 @@ replaced a hand-made copy of `CLAUDE.md` whose paths had gone stale
     Before a push, `gh api user --jq .login` must be `Tuananhkt111`.
 - The git pre-commit and pre-push hooks and CI `verify` run the same whatever tool made the change.
 
+**Worker or coordinator** ([guide](docs/guides/claude-and-codex.md),
+[0032](docs/decisions/0032-claude-coordinates-codex-works-from-a-brief.md)). Claude coordinates unless the owner
+has told you, in this session, to take over.
+
+- **As a worker** (started by `scripts/codex-run.sh`, or given a brief): do only the brief's step, change only
+  the files it gives you, and stop where it says. You can't ask the owner: put your questions at the end of your
+  final message. Never commit or push; return drafts (the edited files, the commit message as text) and the
+  evidence the brief asks for, including what you couldn't run and why.
+- **As coordinator**, after the owner's explicit takeover: do what `.claude/CLAUDE.md` asks of Claude, and the
+  guide's coordinator part. Run the reviewer agents as above. A patch you wrote waits for Claude's review, or for
+  the owner's explicit word to go without it. Plans, commits, pushes and merges go ahead only on the owner's own
+  words in this session; pushes as `Tuananhkt111`, checked by hand.
+
 Linking the skills, from the repo root:
 
 ```bash

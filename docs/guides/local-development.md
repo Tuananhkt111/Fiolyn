@@ -90,7 +90,14 @@ yourself first:
 ```bash
 python -I -X utf8 .claude/hooks/test_fiolyn_hooks.py
 python -I -X utf8 scripts/test_secret_scan.py
+python -I -X utf8 scripts/test_codex_run.py
 ```
+
+## Handing a step to Codex
+
+`bash scripts/codex-run.sh --brief <file> --effort <level>` runs one bounded step in the Codex CLI and keeps
+its brief, events and report under the git-ignored `.codex-runs/`. Who runs it, the brief and the review of
+what comes back: [`claude-and-codex.md`](claude-and-codex.md).
 
 ## Testing the Telegram webhook
 

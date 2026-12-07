@@ -40,6 +40,7 @@ mark the old one superseded. The pre-commit hook enforces this: in a merged ADR,
 | [0029](0029-helper-agents-are-typed.md) | Helper agents are typed, with their model and effort pinned | 2026-12-07 |
 | [0030](0030-guards-cover-the-shell-and-their-tests-gate-a-push.md) | The guards cover the shell, and their tests gate a push | 2026-12-07 |
 | [0031](0031-the-pre-commit-scans-staged-files-for-secrets.md) | The pre-commit scans staged files for secrets | 2026-12-07 |
+| [0032](0032-claude-coordinates-codex-works-from-a-brief.md) | Claude coordinates; Codex works a bounded step from a brief | 2026-12-07 |
 
 ## Writing a new one
 
