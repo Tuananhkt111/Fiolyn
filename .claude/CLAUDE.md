@@ -27,6 +27,7 @@ python .claude/skills/fiolyn-run/fiolyn_run.py                # /fiolyn-run: run
 cd Fiolyn && dotnet ef database update                        # apply migrations
 cd Fiolyn && dotnet ef migrations add <Name> --output-dir Data/Migrations
 dotnet test Fiolyn.Tests/Fiolyn.Tests.csproj                  # from repo root
+bash scripts/codex-run.sh --brief <file> --effort high        # hand one bounded step to Codex (below)
 ```
 
 Details: `docs/guides/local-development.md`. Build/publish is handled by `Fiolyn/Dockerfile`.
@@ -92,6 +93,18 @@ Four layers under `docs/`: **rules** (how to build) · **reference** (what it do
 **On conflict, most authoritative first:** `docs/reference/openapi.json` + code → `docs/rules/*` → `docs/reference/*.md` → `docs/decisions/*` (never authoritative on current state).
 
 `openapi.json` is generated — never hand-edit it, and never hand-write endpoint tables in prose.
+
+---
+
+## Claude and Codex
+
+How the two tools share a change: **`docs/guides/claude-and-codex.md`** (ADR 0032).
+
+- **Coordinator:** you, by default; Codex only on the owner's explicit takeover. Handing Codex one step transfers nothing.
+- **Hand Codex a step** only when it is bounded and file-owned, with a brief: goal, rules to read, files it owns, owner decisions, evidence due, stop point. Run it with `scripts/codex-run.sh`, effort always set; the run is kept in `.codex-runs/`.
+- **The worker returns drafts.** Its sandbox can't commit or push; exit 0 means it finished, not that it's right.
+- **Cross-review:** you review every Codex patch; Codex reviews yours when a named risk merits it. `test-writer`, `test-reviewer` and `claims-reviewer` apply whoever wrote the code.
+- **Only the owner's own words** approve a plan, commit, push or merge. Pushes go out as `Tuananhkt111`.
 
 ---
 
